@@ -47,7 +47,8 @@ def add_pool_args(p):
     p.add_argument("--games", type=int, default=1536, help="concurrent games (default: %(default)s)")
     p.add_argument("--groups", type=int, default=3, help="batches in flight (default: %(default)s)")
     p.add_argument("--threads", type=int, default=available_cpus(), help="search threads (default: %(default)s)")
-    p.add_argument("--compile", action="store_true", help="torch.compile the network")
+    p.add_argument("--compile", action=argparse.BooleanOptionalAction, default=default_device() == "cuda",
+                   help="torch.compile the network: 1.7 times faster on an H100 (default: on a GPU)")
 
 
 def available_cpus():

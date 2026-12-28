@@ -42,7 +42,7 @@ def inference_speed(net, device, batch, compile, seconds):
     return run(seconds)
 
 
-def selfplay_speed(net, args, seconds, dummy=False):
+def selfplay_speed(net, args, seconds, dummy=False, compile=False):
     """Complete pipeline. With `dummy`, a free evaluator: the speed of the C++ search alone."""
     pool = E.GamePool(search_config(args), args.games, args.groups, args.threads, seed=1)
     if dummy:
@@ -51,7 +51,7 @@ def selfplay_speed(net, args, seconds, dummy=False):
             s.priors.fill_(1 / 40)
         wait = submit = lambda *_: None
     else:
-        ev = NetEvaluator(net, args.device, pool.capacity, args.groups, args.compile)
+        ev = NetEvaluator(net, args.device, pool.capacity, args.groups, compile)
         slots, wait, submit = ev.slots, ev.wait, ev.submit
     waited = batches = 0
 
@@ -132,7 +132,7 @@ def main():
     print(f"C++ search alone: {out['search_only']['evals_per_s']:,.0f} leaves/s on {a.threads} threads", flush=True)
     out["inference"] = {}
     for batch in ([512, 1024, 2048, 4096] if a.device.startswith("cuda") else [64]):
-        for comp in ([False, True] if a.device.startswith("cuda") else [False]):
+        for comp in ([False, True] if a.device.startswith("cuda") else [a.compile]):
             try:
                 speed = inference_speed(net, a.device, batch, comp, a.seconds / 3)
             except Exception as e:  # torch.compile needs a compiler on the node
@@ -140,9 +140,9 @@ def main():
                 continue
             out["inference"][f"{batch}{'_compiled' if comp else ''}"] = speed
             print(f"network alone, batch {batch}{' compiled' if comp else ''}: {speed:,.0f} evals/s", flush=True)
-    s = out["selfplay"] = selfplay_speed(net, a, a.seconds)
-    best = max(out["inference"].values(), default=np.nan)
-    print(f"self-play: {s['evals_per_s']:,.0f} evals/s = {s['evals_per_s'] / best:.0%} of the network alone; "
+    s = out["selfplay"] = selfplay_speed(net, a, a.seconds, compile=a.compile)
+    best = max((v for k, v in out["inference"].items() if k.endswith("_compiled") == a.compile), default=np.nan)
+    print(f"self-play{' compiled' if a.compile else ''}: {s['evals_per_s']:,.0f} evals/s = {s['evals_per_s'] / best:.0%} of the network alone; "
           f"batch fill {s['batch_fill']:.0%}, CPU waits for the GPU {s['cpu_waits_for_gpu']:.0%} of the time, "
           f"{out['search_only']['evals_per_move']:.0f} evals per move", flush=True)
     out["training"] = training_speed(net, a.device, a.train_batch, a.seconds)

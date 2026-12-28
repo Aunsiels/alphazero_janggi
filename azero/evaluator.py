@@ -32,10 +32,19 @@ class NetEvaluator:
         self.dtype = torch.float16 if self.cuda else torch.float32
         self.capacity = capacity
         self.net = net.for_inference(self.device, self.dtype)
-        self.forward = torch.compile(self.net) if compile else self.net
         # Few distinct batch shapes: cheaper for the CUDA allocator, cuDNN and torch.compile.
         self.sizes = [capacity] if compile else sorted({max(1, capacity * k // 8) for k in range(1, 9)})
         self.slots = [Slot(capacity, self.cuda) for _ in range(slots)]
+        self.forward = self.net
+        if compile:
+            self.forward = torch.compile(self.net)
+            try:
+                self.submit(0, capacity)  # compiles now
+                self.wait(0)
+            except Exception as e:  # e.g. no C compiler on this node: slower, but it works
+                print(f"torch.compile failed, using the plain network: {type(e).__name__}: {str(e)[:300]}", flush=True)
+                self.forward = self.net
+                self.slots[0] = Slot(capacity, self.cuda)
 
     def load(self, net):
         self.net.load_state_dict(net.for_inference(self.device, self.dtype).state_dict())

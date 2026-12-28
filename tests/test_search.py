@@ -174,6 +174,29 @@ def test_net_evaluator_matches_direct_forward():
     np.testing.assert_allclose(values[:3], v.detach().numpy(), atol=1e-5)
 
 
+def test_compiled_evaluator_follows_new_weights():
+    """A worker reloads networks into its compiled module: it must not keep the old weights."""
+    import torch
+    old, new = Net(NetConfig(1, 8)).eval(), Net(NetConfig(1, 8)).eval()
+    plain, compiled = (NetEvaluator(old, "cpu", 4, compile=c) for c in (False, True))
+    assert compiled.forward is not compiled.net, "compilation failed"
+    board, scalars = E.Position().encode()
+    idx = [E.policy_index(0, m) for m in E.Position().legal_moves()]
+
+    def outputs(ev):
+        a = ev.slots[0].arrays
+        a[0][:], a[1][:], a[2][:, :len(idx)], a[3][:] = board, scalars, idx, len(idx)
+        ev.submit(0, 4)
+        return np.append(a[4][0, :len(idx)], a[5][0])
+
+    before = outputs(compiled)
+    np.testing.assert_allclose(before, outputs(plain), atol=1e-5)
+    plain.load(new), compiled.load(new)
+    after = outputs(compiled)
+    np.testing.assert_allclose(after, outputs(plain), atol=1e-5)
+    assert np.abs(after - before).max() > 1e-3
+
+
 def test_buffers_are_checked():
     pool = E.GamePool(E.Config(), games=8, groups=1)
     small = MaterialEvaluator(2).slots[0].arrays
