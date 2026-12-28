@@ -3,6 +3,7 @@ import json
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -35,15 +36,21 @@ def list_chunks(folder):
     return [(p, int(re.search(r"_n(\d+)$", p.stem)[1])) for p in sorted(Path(folder).glob("*_n*.npz"))]
 
 
+def read_chunk(path):
+    with np.load(path) as f:
+        return {k: f[k] for k in ARRAYS}
+
+
 class ReplayWindow:
     """The most recent positions, in memory."""
 
-    def __init__(self, folder):
-        self.folder, self.chunks, self.total = folder, {}, 0
+    def __init__(self, folder, files=None):
+        """`files` restricts it to a fixed list, in the format of list_chunks."""
+        self.folder, self.files, self.chunks, self.total = folder, files, {}, 0
 
     def refresh(self, window):
         """Load new chunks and forget old ones. `window` maps the total number of positions to a size."""
-        files = list_chunks(self.folder)
+        files = list_chunks(self.folder) if self.files is None else self.files
         self.total = sum(n for _, n in files)
         size, keep, kept = window(self.total), [], 0
         for path, n in reversed(files):
@@ -54,12 +61,8 @@ class ReplayWindow:
         if set(keep) == set(self.chunks):
             return
         old, self.chunks = self.chunks, {}
-        for path in keep:
-            if path in old:
-                self.chunks[path] = old[path]
-            else:
-                with np.load(path) as f:
-                    self.chunks[path] = {k: f[k] for k in ARRAYS}
+        with ThreadPoolExecutor(4) as pool:  # reading and decompressing release the GIL
+            self.chunks = dict(zip(keep, pool.map(lambda path: old.get(path) or read_chunk(path), keep)))
         self.data = {k: np.concatenate([c[k] for c in self.chunks.values()]) for k in ARRAYS}
         self.offsets = np.concatenate([[0], np.cumsum(self.data["policy_len"], dtype=np.int64)])
 

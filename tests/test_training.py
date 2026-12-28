@@ -11,6 +11,7 @@ from azero import _engine as E
 from azero.data import MIRROR_POLICY, ReplayWindow, list_chunks, save_chunk
 from azero.human_games import DATA, positions, raw_games
 from azero.net import Net, NetConfig, list_nets, load_net, save_net
+from azero.pretrain import split_selfplay
 from azero.selfplay import SelfPlayer, wait_for_net
 from azero.train import loss_fn
 
@@ -75,6 +76,28 @@ def test_pretraining_then_self_play(tmp_path):
     run("train", "--run", tmp_path / "run", "--init", tmp_path / "net.pt", "--positions", 0, "--device", "cpu")
     a, b = load_net(tmp_path / "net.pt")[0].state_dict(), load_net(list_nets(tmp_path / "run")[0])[0].state_dict()
     assert all((a[k] == b[k]).all() for k in a)
+
+
+def test_bigger_network_from_self_play(tmp_path):
+    (tmp_path / "selfplay").mkdir()
+    for i in range(12):
+        chunk(tmp_path / "selfplay", 50, i, i + 1)
+    train, val = split_selfplay(tmp_path / "selfplay", 300)
+    assert [int(p.name[:20]) for p, _ in train] == [6, 7, 8, 9, 10] and [int(p.name[:20]) for p, _ in val] == [11]
+
+    def run(epochs):
+        out = subprocess.run([sys.executable, "-m", "azero.pretrain", "--selfplay", str(tmp_path), "--positions", "300",
+                              "--blocks", "2", "--channels", "8", "--batch", "32", "--every", "4", "--device", "cpu",
+                              "--epochs", str(epochs), "--out", str(tmp_path / "init.pt")],
+                             capture_output=True, text=True, timeout=120)
+        assert out.returncode == 0, out.stderr
+        return out.stdout
+
+    assert "250 training and 50 validation positions" in run(1)
+    chunk(tmp_path / "selfplay", 70, 12)  # the run goes on: a resumed job keeps the same data
+    out = run(2)
+    assert "Resumed" in out and "250 training and 50 validation positions" in out
+    assert load_net(tmp_path / "init.pt")[0].config.blocks == 2
 
 
 def test_human_games_encoding():

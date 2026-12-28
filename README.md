@@ -45,6 +45,16 @@ sbatch --job-name=janggi-main-ladder --gres=gpu:nvidia_l4:1 slurm/ladder.slurm m
 
 To extend a finished run, submit the learner again with a larger `--positions`, then the workers: `slurm/learner.slurm main --positions 100e6`. The learning rate goes back up to its place on the longer schedule, so the strength may dip at first.
 
+To continue with a bigger network, train it on the last games of a run, then start a new run from it:
+
+```bash
+mkdir -p runs/big/{nets,selfplay,games}
+sbatch --job-name=janggi-big-init --gres=gpu:nvidia_h100_nvl:1 --mem=40G slurm/pretrain.slurm \
+  --selfplay runs/main --blocks 15 --channels 192 --out runs/big/init.pt
+# once it is finished:
+sbatch --job-name=janggi-big-learner --gres=gpu:nvidia_h100_nvl:1 slurm/learner.slurm big --init runs/big/init.pt
+```
+
 The first network of the run is the supervised one, so the ladder shows the progress over human play. Without `--init`, training starts from zero. The network size is chosen at pretraining (`--blocks`, `--channels`).
 
 Progress: `grep "^train" outputs/slurm/janggi-main-learner_*.out`, also in `runs/main/train.jsonl`.
@@ -58,6 +68,15 @@ uv run --no-sync python -m azero.arena runs/main/nets/A.pt runs/main/nets/B.pt -
 uv run --no-sync python -m azero.arena runs/main/nets/A.pt material       # baseline: search on material only
 uv run --no-sync python -m azero.play runs/main/nets/A.pt --color blue
 ```
+
+Against [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) with its Janggi network, at several strengths (positions searched per move):
+
+```bash
+slurm/setup_fish.sh    # once: builds it in engines/
+sbatch --job-name=janggi-fish --gres=gpu:nvidia_l4:1 slurm/fish.slurm runs/main/nets/A.pt --nodes 1000 10000 100000
+```
+
+It applies bikjang whatever the points, unlike our rules, so it plays its `janggimodern` variant (no bikjang) until both sides have fewer than 30 points, then `janggi`.
 
 ## How the GPU is kept busy
 
