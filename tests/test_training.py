@@ -1,5 +1,8 @@
 import subprocess
 import sys
+import threading
+import time
+from types import SimpleNamespace
 
 import numpy as np
 import torch
@@ -8,6 +11,7 @@ from azero import _engine as E
 from azero.data import MIRROR_POLICY, ReplayWindow, list_chunks, save_chunk
 from azero.human_games import DATA, positions, raw_games
 from azero.net import Net, NetConfig, list_nets, load_net, save_net
+from azero.selfplay import SelfPlayer, wait_for_net
 from azero.train import loss_fn
 
 
@@ -103,6 +107,31 @@ def test_net_round_trip_and_learning(tmp_path):
     for other in (loaded, fused):
         for a, b in zip(net(boards, scalars), other(boards, scalars)):
             torch.testing.assert_close(a, b, atol=1e-3, rtol=1e-3)
+
+
+def test_worker_waits_for_the_first_net(tmp_path):
+    run, found = tmp_path / "runs" / "new", []
+    worker = threading.Thread(target=lambda: found.append(wait_for_net(run, [], delay=0.05)))
+    worker.start()
+    time.sleep(0.3)
+    assert (run / "nets").is_dir() and not found
+    save_net(Net(NetConfig(1, 8)), run / "nets" / "net_00000000.pt")
+    worker.join(10)
+    assert found == [run / "nets" / "net_00000000.pt"]
+    assert wait_for_net(tmp_path / "other", [1]) is None
+
+
+def test_reload_ignores_stale_listings(tmp_path):
+    loaded = []
+    player = SelfPlayer.__new__(SelfPlayer)
+    player.run, player.net_path = tmp_path, tmp_path / "nets" / "net_00000005.pt"
+    player.evaluator = SimpleNamespace(load=loaded.append)
+    assert not player.reload()  # no directory at all
+    (tmp_path / "nets").mkdir()
+    save_net(Net(NetConfig(1, 8)), tmp_path / "nets" / "net_00000003.pt")
+    assert not player.reload() and not loaded  # only an older network
+    save_net(Net(NetConfig(1, 8)), tmp_path / "nets" / "net_00000007.pt")
+    assert player.reload() and len(loaded) == 1 and player.net_path.name == "net_00000007.pt"
 
 
 def test_solo_run_and_resume(tmp_path):

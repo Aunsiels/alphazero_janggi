@@ -187,7 +187,10 @@ def main():
             print(f"solo: {n} new positions", flush=True)
         else:
             time.sleep(15)
-    (Path(args.run) / "DONE").touch()
+    # Written twice: an NFS client may miss a file created at the same instant as another change.
+    for _ in range(2):
+        atomic_save({}, Path(args.run) / "DONE")
+        time.sleep(1)
     print("training finished", flush=True)
 
 

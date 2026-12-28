@@ -37,6 +37,7 @@ uv run --no-sync python -m azero.human_games                                    
 sbatch --job-name=janggi-pretrain --gres=gpu:nvidia_l4:1 slurm/pretrain.slurm                   # runs/human/net.pt
 
 # once the pretraining is finished:
+mkdir -p runs/main/{nets,selfplay,games}  # before submitting: NFS clients can miss a directory created later
 sbatch --job-name=janggi-main-learner --gres=gpu:nvidia_h100_nvl:1 slurm/learner.slurm main --init runs/human/net.pt
 sbatch --job-name=janggi-main-play --gres=gpu:nvidia_l4:1 --array=1-4 slurm/selfplay.slurm main # more workers
 sbatch --job-name=janggi-main-ladder --gres=gpu:nvidia_l4:1 slurm/ladder.slurm main             # Elo curve

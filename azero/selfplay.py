@@ -51,6 +51,21 @@ def add_pool_args(p):
                    help="torch.compile the network: 1.7 times faster on an H100 (default: on a GPU)")
 
 
+def wait_for_net(run, stopping, delay=20):
+    """First network of the run, or None if `stopping` was filled meanwhile."""
+    while not stopping:
+        try:
+            # An NFS client can remember for very long that a directory does not exist. Creating it,
+            # unlike looking for it, always asks the server.
+            Path(run, "nets").mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            print(f"cannot access {run}: {e}", flush=True)
+        if path := latest_net(run):
+            return path
+        print(f"waiting for the learner to publish a first network in {Path(run).absolute()}", flush=True)
+        time.sleep(delay)
+
+
 def available_cpus():
     return len(os.sched_getaffinity(0))  # respects SLURM's --cpus-per-task
 
@@ -80,7 +95,7 @@ class SelfPlayer:
 
     def reload(self):
         path = latest_net(self.run)
-        if path != self.net_path:
+        if path and path.name > self.net_path.name:  # NFS may briefly show an old or empty directory
             self.evaluator.load(load_net(path)[0])
             self.net_path = path
             return True
@@ -129,13 +144,11 @@ def main():
     stopping = []
     for s in (signal.SIGTERM, signal.SIGINT):
         signal.signal(s, lambda *_: stopping.append(1))
-    while not latest_net(args.run) and not stopping:
-        print("waiting for the learner to publish a first network", flush=True)
-        time.sleep(20)
-    if stopping:
+    net_path = wait_for_net(args.run, stopping)
+    if not net_path:
         return
     name = f"{socket.gethostname().split('.')[0]}-{os.environ.get('SLURM_JOB_ID', os.getpid())}"
-    player = SelfPlayer(args.run, latest_net(args.run), args, name)
+    player = SelfPlayer(args.run, net_path, args, name)
     end = time.time() + 3600 * args.hours
     finished = Path(args.run, "DONE")  # written by the learner
     player.play_until(lambda _: stopping or time.time() > end or finished.exists())
