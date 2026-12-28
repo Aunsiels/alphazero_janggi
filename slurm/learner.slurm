@@ -15,6 +15,7 @@
 set -euo pipefail
 RUN="runs/$1"; shift
 echo "[$(date)] node=$SLURMD_NODENAME job=$SLURM_JOB_ID restart=${SLURM_RESTART_COUNT:-0}"
+rm -f "$RUN/nets/DONE"  # when extending a finished run, or the workers would stop at once
 uv run --no-sync python -m azero.selfplay --run "$RUN" --threads 8 &
 uv run --no-sync python -m azero.train --run "$RUN" "$@" &
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT

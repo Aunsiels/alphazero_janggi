@@ -43,6 +43,8 @@ sbatch --job-name=janggi-main-play --gres=gpu:nvidia_l4:1 --array=1-4 slurm/self
 sbatch --job-name=janggi-main-ladder --gres=gpu:nvidia_l4:1 slurm/ladder.slurm main             # Elo curve
 ```
 
+To extend a finished run, submit the learner again with a larger `--positions`, then the workers: `slurm/learner.slurm main --positions 100e6`. The learning rate goes back up to its place on the longer schedule, so the strength may dip at first.
+
 The first network of the run is the supervised one, so the ladder shows the progress over human play. Without `--init`, training starts from zero. The network size is chosen at pretraining (`--blocks`, `--channels`).
 
 Progress: `grep "^train" outputs/slurm/janggi-main-learner_*.out`, also in `runs/main/train.jsonl`.

@@ -134,6 +134,19 @@ def test_reload_ignores_stale_listings(tmp_path):
     assert player.reload() and len(loaded) == 1 and player.net_path.name == "net_00000007.pt"
 
 
+def test_worker_stops_at_the_end_of_the_run(tmp_path):
+    (tmp_path / "nets").mkdir()
+    net = tmp_path / "nets" / "net_00000000.pt"
+    save_net(Net(NetConfig(1, 8)), net)
+    args = SimpleNamespace(games=6, groups=3, threads=1, device="cpu", compile=False, full_sims=8, fast_sims=4)
+    player = SelfPlayer(tmp_path, net, args, "w", 0)
+    player.reload()
+    assert not player.run_finished
+    (tmp_path / "nets" / "DONE").touch()
+    player.play_until(lambda _: player.run_finished, flush_every=0.1)
+    assert player.run_finished
+
+
 def test_solo_run_and_resume(tmp_path):
     """A whole tiny run, interrupted then resumed."""
     def train(positions):
@@ -148,4 +161,4 @@ def test_solo_run_and_resume(tmp_path):
     assert "Resumed" not in train(300)
     steps = len(list_nets(tmp_path))
     assert "Resumed from step" in train(600)
-    assert len(list_nets(tmp_path)) > steps > 1 and (tmp_path / "DONE").exists()
+    assert len(list_nets(tmp_path)) > steps > 1 and (tmp_path / "nets" / "DONE").exists()

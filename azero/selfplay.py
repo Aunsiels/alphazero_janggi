@@ -78,6 +78,7 @@ class SelfPlayer:
         self.groups = args.groups
         self.evaluator = NetEvaluator(load_net(net_path)[0], args.device, self.pool.capacity, args.groups, args.compile)
         self.waited = self.searched = 0.0
+        self.run_finished = False
         (self.run / "selfplay").mkdir(parents=True, exist_ok=True)
         (self.run / "games").mkdir(exist_ok=True)
 
@@ -94,6 +95,12 @@ class SelfPlayer:
             self.searched += t2 - t1
 
     def reload(self):
+        # The end of the run is read from a listing of nets/, like the networks: asking for a file by name
+        # can keep answering "not found" from the NFS client's cache long after the learner created it.
+        try:
+            self.run_finished = "DONE" in os.listdir(self.run / "nets")
+        except OSError:
+            return False
         path = latest_net(self.run)
         if path and path.name > self.net_path.name:  # NFS may briefly show an old or empty directory
             self.evaluator.load(load_net(path)[0])
@@ -150,8 +157,7 @@ def main():
     name = f"{socket.gethostname().split('.')[0]}-{os.environ.get('SLURM_JOB_ID', os.getpid())}"
     player = SelfPlayer(args.run, net_path, args, name)
     end = time.time() + 3600 * args.hours
-    finished = Path(args.run, "DONE")  # written by the learner
-    player.play_until(lambda _: stopping or time.time() > end or finished.exists())
+    player.play_until(lambda _: stopping or time.time() > end or player.run_finished)
 
 
 if __name__ == "__main__":

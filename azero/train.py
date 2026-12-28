@@ -175,7 +175,7 @@ def main():
     learner.window.refresh(learner.window_size)
     player = SelfPlayer(args.run, latest_net(args.run), args, "solo", args.seed) if args.solo else None
     if not learner.done():  # a finished run may be extended with a larger --positions
-        (learner.run / "DONE").unlink(missing_ok=True)
+        (learner.run / "nets" / "DONE").unlink(missing_ok=True)
     per_net = args.publish_every * args.batch / args.reuse
     while not learner.done():
         if learner.train_available():
@@ -187,9 +187,10 @@ def main():
             print(f"solo: {n} new positions", flush=True)
         else:
             time.sleep(15)
-    # Written twice: an NFS client may miss a file created at the same instant as another change.
+    # Tells the workers to stop. Written twice: an NFS client may miss a file created at the same instant
+    # as another change of the directory.
     for _ in range(2):
-        atomic_save({}, Path(args.run) / "DONE")
+        atomic_save({}, learner.run / "nets" / "DONE")
         time.sleep(1)
     print("training finished", flush=True)
 
