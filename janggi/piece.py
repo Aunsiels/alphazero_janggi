@@ -147,15 +147,17 @@ class Cannon(Piece):
                 is_in_diagonal_fortress = (self.x - x_diff == center_x and self.y - y_diff == center_y)
                 if not is_in_diagonal_fortress:
                     continue
-                center_fortress_is_occupied = self.board.get(center_x, center_y) is not None
-                if not center_fortress_is_occupied:
+                # A cannon can neither jump over nor capture another cannon
+                screen = self.board.get(center_x, center_y)
+                if screen is None or screen.get_index() == self.get_index():
                     continue
                 diff_center_x = center_x - x_diff
                 diff_center_y = center_y - y_diff
                 value = self.board.get(diff_center_x, diff_center_y)
                 arrival_is_free = value is None
                 can_eat_arrival = value is not None and \
-                                  value.color != self.color
+                                  value.color != self.color and \
+                                  value.get_index() != self.get_index()
                 arrival_is_legal = (arrival_is_free or can_eat_arrival)
                 if arrival_is_legal:
                     actions.append(Action(self.x, self.y, diff_center_x, diff_center_y))

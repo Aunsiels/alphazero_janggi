@@ -2,7 +2,6 @@ import unittest
 
 import numpy as np
 
-from ia.random_mcts_player import RandomMCTSPlayer
 from janggi.action import Action
 from janggi.board import Board, ActionCacheNode
 from janggi.game import Game
@@ -126,7 +125,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(len(self.board.get(1, 3).get_actions()), 2)
 
     def test_get_all_actions(self):
-        self.assertEqual(len(self.board.get_actions(Color.BLUE)), 31)
+        self.assertEqual(len(self.board.get_actions(Color.BLUE)), 32)  # 31 moves and the pass
         self.board.set(2, 3, Chariot(2, 3, Color.RED, self.board))
         self.board._current_action_cache_node = ActionCacheNode(None)
         self.board._initialise_pieces_per_color()
@@ -265,7 +264,7 @@ class TestBoardWon(BoardTest):
         self.assertEqual(len(self.board.get(9, 7).get_actions()), 2)
 
     def test_get_all_actions(self):
-        self.assertEqual(len(self.board.get_actions(Color.BLUE)), 31)
+        self.assertEqual(len(self.board.get_actions(Color.BLUE)), 32)  # 31 moves and the pass
 
 
 class TestBoardGwee(BoardTest):
@@ -290,7 +289,7 @@ class TestBoardGwee(BoardTest):
         self.assertEqual(len(self.board.get(9, 1).get_actions()), 2)
 
     def test_get_all_actions(self):
-        self.assertEqual(len(self.board.get_actions(Color.BLUE)), 31)
+        self.assertEqual(len(self.board.get_actions(Color.BLUE)), 32)  # 31 moves and the pass
 
     def test_read(self):
         board = Board.from_string("""
@@ -361,8 +360,8 @@ class TestBoardGwee(BoardTest):
 
     def test_uci_usi5(self):
         game = Game.from_uci_usi(
-            RandomMCTSPlayer(Color.BLUE, n_simulations=100),
-            RandomMCTSPlayer(Color.RED, n_simulations=100),
+            RandomPlayer(Color.BLUE),
+            RandomPlayer(Color.RED),
             "position fen rbna1anbr/4k4/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/4K4/RBNA1ABNR w - - 0 1 moves a4b4 i10i9 "
             "h1g3 e9d8 e4e5 d10d9 g4f4 e7f7 i1i2 d8e8 a1a4 i9h9 e2d2 e8d8 h3f3 h9e9 i2i1 a10a8 a4a1 e9d10 g3i2 i7i6 "
             "b4b5 d10e9 f4g4 e9i9 d1e1 f7e7 c4d4 i9f9 d2d1 a8a10 e5f5 e7f7 c1d3 f9f8 e1e2 b8e8 i2g3 i6i5 d4e4 e8c8 "
@@ -422,7 +421,7 @@ class TestBoardSang(BoardTest):
         self.assertEqual(len(self.board.get(9, 7).get_actions()), 2)
 
     def test_get_all_actions(self):
-        self.assertEqual(len(self.board.get_actions(Color.BLUE)), 31)
+        self.assertEqual(len(self.board.get_actions(Color.BLUE)), 32)  # 31 moves and the pass
 
 
 if __name__ == '__main__':

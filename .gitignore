@@ -1,5 +1,11 @@
 __pycache__/
+.venv/
+venv/
+build/
+*.egg-info/
+.pytest_cache/
+runs/
+outputs/
 prof/
 temp
-venv/
 .idea

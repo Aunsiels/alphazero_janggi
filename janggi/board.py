@@ -1,10 +1,10 @@
 import itertools
 import math
 
-import torch
+import numpy as np
 
 from janggi.action import Action
-from janggi.parameters import MAX_REPETITIONS
+from janggi.parameters import LOW_POINTS, MAX_REPETITIONS
 from janggi.piece import Soldier, Cannon, General, Chariot, Elephant, Horse, Guard
 from janggi.utils import BOARD_HEIGHT, BOARD_WIDTH, Color
 
@@ -27,8 +27,8 @@ class Board:
         self._blue_pieces = []
         self._red_pieces = []
         self._initialise_pieces_per_color()
-        self.previous_boards = dict()
-        self.previous_boards[str(self)] = 1
+        self.turn = Color.BLUE  # part of the identity of a position, for repetitions
+        self.previous_boards = {self._position_key(): 1}
 
     @classmethod
     def from_string(cls, string):
@@ -60,7 +60,9 @@ class Board:
                     board.set(x, y, Guard(x, y, color, board))
                 elif char == "s":
                     board.set(x, y, Soldier(x, y, color, board))
+        board._str_sub = ["".join(x) for x in board._str]
         board._initialise_pieces_per_color()
+        board.previous_boards = {board._position_key(): 1}
         return board
 
     @classmethod
@@ -78,7 +80,11 @@ class Board:
         string = string.replace("A", "G")
         for i in range(10):
             string = string.replace(str(i), "." * i)
-        return Board.from_string(string)
+        board = Board.from_string(string)
+        if fen.split(" ")[1:2] == ["b"]:
+            board.turn = Color.RED
+            board.previous_boards = {board._position_key(): 1}
+        return board
 
     def to_fen(self, current_player, n_rounds):
         board = []
@@ -236,6 +242,12 @@ class Board:
     def is_in(x, y):
         return 0 <= x < BOARD_HEIGHT and 0 <= y < BOARD_WIDTH
 
+    def _position_key(self):
+        return str(self) + self.turn.name
+
+    def has_low_points(self):
+        return self.get_score(Color.BLUE) < LOW_POINTS and self.get_score(Color.RED) - 1.5 < LOW_POINTS
+
     def get_actions(self, color):
         # Check if in cache
         if color == Color.RED:
@@ -267,9 +279,11 @@ class Board:
                              if piece.is_potentially_threatening(general.x, general.y)]
         # Exclude actions creating a check
         filtered_actions = []
+        repetitions_allowed = self.has_low_points()
         for action in unfiltered_actions:
             self.apply_action(action)
-            if self.previous_boards.get(str(self), 0) >= MAX_REPETITIONS:
+            if not repetitions_allowed and action.eaten is None and \
+                    self.previous_boards.get(self._position_key(), 0) >= MAX_REPETITIONS:
                 self.reverse_action(action)
                 continue
             if action.x_to == general.x and action.y_to == general.y:
@@ -293,7 +307,9 @@ class Board:
 
             self.reverse_action(action)
         actions = filtered_actions
-        if not actions:
+        # Passing is always possible out of check. In check without any move (checkmate), a pass is
+        # returned too: the general is then captured.
+        if not actions or not self.is_check(color):
             actions.append(Action(0, 0, 0, 0))
 
         # Put in cache
@@ -305,10 +321,8 @@ class Board:
         return actions
 
     def is_finished(self, color, last_action=None):
-        score = self.get_score(color)
-        return score == 0 or \
-               (score < 20 and last_action is not None and last_action.eaten is None) or \
-               not self._blue_general.is_alive or \
+        # Endings on points (passes, bikjang, repetitions) are only implemented in the C++ engine
+        return not self._blue_general.is_alive or \
                not self._red_general.is_alive
 
     def is_check(self, color):
@@ -332,12 +346,10 @@ class Board:
     def apply_action(self, action):
         self._set_current_action_cache_node_from_next(action)
 
-        if action is None:
-            # We do nothing
-            return
-
-        self._apply_move(action)
-        board_str = str(self)
+        if action is not None:
+            self._apply_move(action)
+        self.turn = Color(-self.turn.value)
+        board_str = self._position_key()
         self.previous_boards[board_str] = self.previous_boards.get(board_str, 0) + 1
 
     def _apply_move(self, action):
@@ -361,8 +373,9 @@ class Board:
             self._current_action_cache_node = self._current_action_cache_node.next_nodes[action]
 
     def reverse_action(self, action):
-        board_str = str(self)
+        board_str = self._position_key()
         self.previous_boards[board_str] = self.previous_boards.get(board_str, 0) - 1
+        self.turn = Color(-self.turn.value)
         self._current_action_cache_node = self._current_action_cache_node.parent
 
         if action is None or action.is_pass():
@@ -408,7 +421,7 @@ class Board:
     def get_features(self, color, n_round, data_augmentation=False):
         is_reversed = color != Color.BLUE
         # 7 pieces, for two colors, + one plan color + one plan number played
-        features = torch.zeros((7 * 2 + 2, BOARD_HEIGHT, BOARD_WIDTH))
+        features = np.zeros((7 * 2 + 2, BOARD_HEIGHT, BOARD_WIDTH), dtype=np.float32)
         for x in range(BOARD_HEIGHT):
             for y in range(BOARD_WIDTH):
                 if data_augmentation:
@@ -422,7 +435,6 @@ class Board:
         if color == Color.RED:
             features[7 * 2, :, :] = 1
         features[7 * 2 + 1, :, :] = n_round
-        # features = features.to(DEVICE)
         return features
 
 

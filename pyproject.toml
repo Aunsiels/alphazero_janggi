@@ -1,0 +1,50 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "alphazero-janggi"
+version = "2.0.0"
+description = "AlphaZero for Janggi (Korean chess): C++ engine, batched GPU self-play"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+# Choose one: `uv sync --extra cpu` on a laptop, `uv sync --extra gpu` on the cluster.
+cpu = ["torch>=2.6"]
+gpu = ["torch>=2.6"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-xdist>=3", "pyffish>=0.0.80"]
+
+[tool.scikit-build]
+wheel.packages = ["azero", "janggi"]
+build-dir = "build/{wheel_tag}"
+
+[tool.uv]
+# System Pythons often lack the headers needed to build the extension.
+python-preference = "only-managed"
+conflicts = [[{ extra = "cpu" }, { extra = "gpu" }]]
+# Rebuild the extension when the C++ code changes.
+cache-keys = [{ file = "pyproject.toml" }, { file = "CMakeLists.txt" }, { file = "cpp/*" }]
+
+[tool.uv.sources]
+torch = [
+  { index = "pytorch-cpu", extra = "cpu" },
+  { index = "pytorch-cu126", extra = "gpu" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "janggi/tests"]
+python_files = ["test_*.py", "*_test.py"]
