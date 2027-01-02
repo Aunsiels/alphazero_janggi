@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Janggi board</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--table:#2f4a43;--table2:#26403a;--wood:#e2b36b;--wood2:#d09a4e;--line:#5b3a17;--ink:#f4efe4;--soft:#bccbc4;
+  --blue:#12507f;--red:#b3261e;--pick:#ffe08a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--table);color:var(--ink);font:16px/1.5 "Noto Sans","Segoe UI",system-ui,sans-serif;color-scheme:dark}
+main{display:grid;grid-template-columns:minmax(0,auto) minmax(270px,340px);gap:28px;justify-content:center;padding:20px 16px;min-height:100%}
+#board{display:block;width:min(100%,calc((100vh - 40px)*.9));min-width:min(100%,320px);height:auto;aspect-ratio:9/10;touch-action:manipulation;user-select:none;justify-self:end}
+.left{width:min(calc((100vh - 40px)*.9),calc(100vw - 400px))}
+aside{display:flex;flex-direction:column;gap:16px}
+h1{font-size:26px;line-height:1.1;margin:0}
+#net{color:var(--soft);font-size:14px;overflow-wrap:anywhere}
+#status{font-size:19px;font-weight:600;min-height:1.5em}
+#error{background:#7d1f19;padding:10px 12px;border-radius:6px}
+.side{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:baseline}
+.side b{font-size:20px;font-variant-numeric:tabular-nums}
+.dot{width:12px;height:12px;border-radius:3px;align-self:center}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button,select{font:inherit;color:var(--ink);background:var(--table2);border:1px solid #6d857d;border-radius:6px;min-height:44px;padding:0 14px}
+button{cursor:pointer}button:hover:not(:disabled){background:#1d332e}button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--ink);color:#1d332e;border-color:var(--ink);font-weight:600}button.main:hover{background:#fff}
+:focus-visible{outline:3px solid var(--pick);outline-offset:2px}
+label{display:grid;gap:4px;font-size:14px;color:var(--soft)}label select{font-size:16px}
+.check{display:flex;align-items:center;gap:8px;min-height:32px;font-size:15px}input{width:18px;height:18px;accent-color:var(--pick)}
+#bar{height:14px;border-radius:7px;background:var(--red);overflow:hidden}#bar i{display:block;height:100%;background:#4b93c9;width:50%}
+#best{margin:6px 0 0;padding:0;list-style:none;font-size:14px;font-variant-numeric:tabular-nums}
+#best li{display:grid;grid-template-columns:5em 1fr 4em;gap:8px}
+#moves{max-height:150px;overflow:auto;font-size:14px;font-variant-numeric:tabular-nums;margin:0;color:var(--soft)}
+dialog{background:var(--table2);color:var(--ink);border:1px solid #6d857d;border-radius:10px;padding:24px;width:min(420px,calc(100vw - 32px))}
+dialog::backdrop{background:#0009}form{display:grid;gap:14px}h2{margin:0;font-size:22px}
+[hidden]{display:none!important}
+.hit{cursor:pointer}svg text{pointer-events:none}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr);gap:16px;padding:12px 16px}.left{width:100%}#board{width:100%}}
+</style>
+</head>
+<body>
+<main>
+  <div class="left"><svg id="board" viewBox="0 0 900 1000" role="group" aria-label="Janggi board"></svg></div>
+  <aside>
+    <div><h1>Janggi</h1><div id="net"></div></div>
+    <div id="status" role="status">Loading…</div>
+    <div id="error" role="alert" hidden><span id="errtext"></span> <button id="retry" type="button">Try again</button></div>
+    <div class="side" id="points"></div>
+    <div class="row">
+      <button id="pass" type="button">Pass</button>
+      <button id="undo" type="button">Undo</button>
+      <button id="new" type="button" class="main">New game</button>
+    </div>
+    <label>Strength, for its next moves
+      <select id="sims"></select></label>
+    <div>
+      <label class="check"><input type="checkbox" id="letters"> Letters instead of characters</label>
+      <label class="check"><input type="checkbox" id="show"> Show what the network thinks</label>
+    </div>
+    <div id="thoughts" hidden><div id="bar"><i></i></div><div id="chance"></div><ul id="best"></ul></div>
+    <p id="moves"></p>
+  </aside>
+</main>
+<dialog id="dialog"><form method="dialog">
+  <h2>New game</h2>
+  <label>You play<select id="color"><option value="0">Blue, and start</option><option value="1">Red</option></select></label>
+  <label>Your setup, from left to right<select id="mine"></select></label>
+  <label>The network's setup, from its left to right<select id="theirs"></select></label>
+  <div class="row"><button class="main" value="ok">Start</button><button value="cancel">Cancel</button></div>
+</form></dialog>
+<script>
+{
+const $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+const SETUPS = {yang: 'elephant, horse – horse, elephant', won: 'horse, elephant – elephant, horse',
+  sang: 'horse, elephant – horse, elephant', gwee: 'elephant, horse – elephant, horse'};
+const LEVELS = [[10, 'Very easy'], [50, 'Easy'], [400, 'Medium'], [1600, 'Strong'], [6400, 'Very strong'], [25000, 'Maximum']];
+const HANJA = {K: ['楚', '漢'], R: ['車', '車'], C: ['包', '包'], N: ['馬', '馬'], B: ['象', '象'], A: ['士', '士'], P: ['卒', '兵']};
+const LETTERS = {K: 'K', R: 'R', C: 'C', N: 'H', B: 'E', A: 'G', P: 'S'};
+const NAMES = {K: 'general', R: 'chariot', C: 'cannon', N: 'horse', B: 'elephant', A: 'guard', P: 'soldier'};
+const SIDES = ['Blue', 'Red'], key = location.hash.slice(1);
+let game = {blue: 'yang', red: 'yang', human: 0, moves: []}, prefs = {sims: 1600, letters: false, show: false};
+let state = null, picked = null, busy = false, turnId = 0, thought = null;
+
+const load = (k, v) => { try { return {...v, ...JSON.parse(localStorage.getItem(k))}; } catch { return v; } };
+const save = () => { try { localStorage.setItem('janggi-game', JSON.stringify(game)); localStorage.setItem('janggi-prefs', JSON.stringify(prefs)); } catch {} };
+const fill = (el, items) => { for (const [v, t] of items) el.append(new Option(t, v)); };
+
+async function api(path, extra) {
+  let r;
+  try {
+    r = await fetch('/api/' + path, {method: 'POST', headers: {'X-Key': key, 'Content-Type': 'application/json'},
+      body: JSON.stringify({blue: game.blue, red: game.red, moves: game.moves, ...extra})});
+  } catch { throw new Error('The server does not answer. Your game is kept: restart it or the tunnel, then try again.'); }
+  const out = await r.json();
+  if (!r.ok) throw new Error(out.error);
+  return out;
+}
+function fail(e) { busy = false; $('errtext').textContent = e.message; $('error').hidden = false; draw(); }
+
+// Shows the position, then lets the network answer if it is its turn.
+async function refresh() {
+  const id = ++turnId;
+  picked = null; busy = true; $('error').hidden = true; save();
+  try {
+    const s = await api('state');
+    if (id !== turnId) return;
+    state = s; $('net').textContent = s.net; busy = false; draw();
+    if (s.end || s.turn === game.human) return;
+    busy = true; draw();
+    const t = await api('think', {sims: prefs.sims});
+    if (id !== turnId) return;
+    game.moves.push(t.move); thought = t; state = {...state, ...t.state}; busy = false; save(); draw();
+  } catch (e) { if (id === turnId) fail(e); }
+}
+function play(m) { game.moves.push(m); refresh(); }
+
+const el = (name, attrs, parent) => { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.append(e); return e; };
+const parse = u => { const m = u.match(/^([a-i]\d+)([a-i]\d+)$/); return m ? [m[1], m[2]] : null; };
+const xy = sq => { let f = sq.charCodeAt(0) - 97, r = +sq.slice(1) - 1; if (game.human) f = 8 - f, r = 9 - r; return [50 + f * 100, 950 - r * 100]; };
+
+function pieces() {
+  const out = {};
+  state.fen.split('/').forEach((row, i) => {
+    let f = 0;
+    for (const c of row) if (/\d/.test(c)) f += +c; else out['abcdefghi'[f++] + (10 - i)] = c;
+  });
+  return out;
+}
+const octagon = (x, y, r) => [...Array(8)].map((_, i) => { const a = Math.PI * (i + .5) / 4; return `${(x + r * Math.cos(a)).toFixed(1)},${(y + r * Math.sin(a)).toFixed(1)}`; }).join(' ');
+
+function draw() {
+  const b = $('board'); b.replaceChildren();
+  el('rect', {x: 0, y: 0, width: 900, height: 1000, rx: 14, fill: 'var(--wood)'}, b);
+  el('rect', {x: 8, y: 8, width: 884, height: 984, rx: 9, fill: 'none', stroke: 'var(--wood2)', 'stroke-width': 8}, b);
+  const g = el('g', {stroke: 'var(--line)', 'stroke-width': 3}, b);
+  for (let r = 0; r < 10; r++) el('line', {x1: 50, x2: 850, y1: 50 + r * 100, y2: 50 + r * 100}, g);
+  for (let f = 0; f < 9; f++) el('line', {y1: 50, y2: 950, x1: 50 + f * 100, x2: 50 + f * 100}, g);
+  for (const y of [50, 750]) { el('line', {x1: 350, y1: y, x2: 550, y2: y + 200}, g); el('line', {x1: 550, y1: y, x2: 350, y2: y + 200}, g); }
+  if (!state) return;
+  const at = pieces(), mine = !busy && !state.end && state.turn === game.human;
+  const last = game.moves.length && parse(game.moves.at(-1));
+  for (const sq of last || []) { const [x, y] = xy(sq); el('circle', {cx: x, cy: y, r: 49, fill: 'var(--pick)', opacity: .55}, b); }
+  const legal = state.legal.map(parse).filter(Boolean);
+  const targets = mine && picked ? legal.filter(m => m[0] === picked).map(m => m[1]) : [];
+  for (const sq in at) {
+    const c = at[sq], k = c.toUpperCase(), side = c === k ? 0 : 1, [x, y] = xy(sq), r = k === 'K' ? 46 : k === 'P' || k === 'A' ? 33 : 40;
+    const movable = mine && side === game.human && legal.some(m => m[0] === sq);
+    const p = el('g', {}, b);
+    el('polygon', {points: octagon(x + 2, y + 5, r), fill: '#3b2409', opacity: .45}, p);
+    el('polygon', {points: octagon(x, y, r), fill: '#fbf1dc', stroke: sq === picked ? '#111' : side ? 'var(--red)' : 'var(--blue)', 'stroke-width': sq === picked ? 7 : 4}, p);
+    el('text', {x, y: y + r * .37, 'text-anchor': 'middle', 'font-size': r * 1.06, 'font-weight': 700, fill: side ? 'var(--red)' : 'var(--blue)',
+      'font-family': prefs.letters ? 'inherit' : '"Noto Serif CJK KR","Noto Serif KR","Batang","Songti SC",serif'}, p)
+      .textContent = prefs.letters ? LETTERS[k] : HANJA[k][side];
+    if (movable) press(p, `${NAMES[k]} on ${sq}`, () => { picked = picked === sq ? null : sq; draw(); focus(sq); }, sq);
+  }
+  for (const sq of targets) {
+    const [x, y] = xy(sq), t = el('g', {}, b);
+    el('circle', {cx: x, cy: y, r: 48, fill: 'transparent'}, t);
+    if (at[sq]) el('circle', {cx: x, cy: y, r: 46, fill: 'none', stroke: '#1f7a3d', 'stroke-width': 8}, t);
+    else el('circle', {cx: x, cy: y, r: 15, fill: '#1f7a3d'}, t);
+    press(t, `move to ${sq}`, () => play(picked + sq), sq);
+  }
+  panel(mine);
+}
+function focus(sq) { document.querySelector(`[data-sq="${sq}"]`)?.focus({preventScroll: true}); }
+function press(g, label, act, sq) {
+  for (const [k, v] of Object.entries({class: 'hit', role: 'button', tabindex: 0, 'aria-label': label, 'data-sq': sq})) g.setAttribute(k, v);
+  g.onclick = act;
+  g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } };
+}
+
+function panel(mine) {
+  const s = state, you = game.human;
+  let text;
+  if (s.end) text = `${s.winner === you ? 'You win' : 'The network wins'} ${{mate: 'by checkmate', points: 'on points', length: 'on points, after 200 moves'}[s.end]}.`;
+  else if (busy) text = 'The network is thinking…';
+  else if (mine) text = s.check ? 'You are in check.' : s.bikjang ? 'Bikjang: break the contact, or the game ends on points.'
+    : game.moves.at(-1) === 'pass' ? 'The network passes. If you pass too, the game ends on points.' : 'Your move.';
+  else text = 'Waiting for the network.';
+  $('status').textContent = text;
+  $('points').replaceChildren(...[1 - you, you].flatMap(c => {
+    const dot = document.createElement('span'), name = document.createElement('span'), pts = document.createElement('b');
+    dot.className = 'dot'; dot.style.background = c ? '#e2564c' : '#4b93c9';
+    name.textContent = `${SIDES[c]}, ${c === you ? 'you' : 'the network'}`; pts.textContent = `${s.points[c]} points`;
+    return [dot, name, pts];
+  }));
+  $('pass').disabled = !mine || !s.legal.includes('pass');
+  $('undo').disabled = game.moves.length <= game.human;
+  $('thoughts').hidden = !prefs.show || !thought;
+  if (thought) {
+    const c = (1 + thought.value) / 2, v = you ? 1 - c : c;
+    $('bar').firstChild.style.width = 100 * c + '%';
+    $('chance').textContent = `After its search, it gives you ${Math.round(100 * v)}% chances to win.`;
+    $('best').replaceChildren(...thought.best.map(m => {
+      const li = document.createElement('li');
+      for (const t of [m.move, `${Math.round(100 * m.share)}% of the search`, `${Math.round(50 * (1 + (you ? 1 : -1) * m.value))}%`]) { const e = document.createElement('span'); e.textContent = t; li.append(e); }
+      li.title = 'Move, share of the search, and its own chances to win';
+      return li;
+    }));
+  }
+  const list = [];
+  for (let i = 0; i < game.moves.length; i += 2) list.push(`${i / 2 + 1}. ${game.moves.slice(i, i + 2).join(' ')}`);
+  $('moves').textContent = list.join('  '); $('moves').scrollTop = 1e6;
+}
+
+$('pass').onclick = () => play('pass');
+$('undo').onclick = () => {  // back to your previous turn
+  do game.moves.pop(); while (game.moves.length % 2 !== game.human && game.moves.length);
+  thought = null; refresh();
+};
+$('retry').onclick = refresh;
+$('new').onclick = () => {
+  const own = [game.blue, game.red];
+  $('color').value = game.human; $('mine').value = own[game.human]; $('theirs').value = own[1 - game.human]; $('dialog').returnValue = ''; $('dialog').showModal();
+};
+$('dialog').onclose = () => {
+  if ($('dialog').returnValue !== 'ok') return;
+  const human = +$('color').value, setups = [$('mine').value, $('theirs').value];
+  game = {blue: setups[human], red: setups[1 - human], human, moves: []}; thought = null; refresh();
+};
+$('sims').onchange = e => { prefs.sims = +e.target.value; save(); };
+for (const id of ['letters', 'show']) $(id).onchange = e => { prefs[id] = e.target.checked; save(); draw(); };
+
+game = load('janggi-game', game); prefs = load('janggi-prefs', prefs);
+fill($('sims'), LEVELS.map(([n, t]) => [n, `${t} (${n.toLocaleString('en')} simulations)`]));
+fill($('mine'), Object.entries(SETUPS)); fill($('theirs'), Object.entries(SETUPS));
+$('sims').value = prefs.sims; $('letters').checked = prefs.letters; $('show').checked = prefs.show;
+draw(); refresh();
+}
+</script>
+</body>
+</html>

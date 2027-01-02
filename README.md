@@ -66,8 +66,11 @@ On a single machine, `python -m azero.train --run runs/small --solo` alternates 
 ```bash
 uv run --no-sync python -m azero.arena runs/main/nets/A.pt runs/main/nets/B.pt --games 200
 uv run --no-sync python -m azero.arena runs/main/nets/A.pt material       # baseline: search on material only
-uv run --no-sync python -m azero.play runs/main/nets/A.pt --color blue
+uv run --no-sync python -m azero.play runs/main/nets/A.pt --color blue     # in the terminal
+uv run --no-sync python -m azero.web runs/main/nets/A.pt                   # in the browser
 ```
+
+On the cluster, `sbatch --job-name=janggi-web --gres=gpu:nvidia_l4:1 slurm/web.slurm runs/main/nets/A.pt` starts the web board. Its log gives the SSH tunnel to open and the address, which contains a secret key.
 
 Against [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) with its Janggi network, at several strengths (positions searched per move):
 

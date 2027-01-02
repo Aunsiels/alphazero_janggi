@@ -21,8 +21,6 @@ from azero.human_games import DATA, parse, raw_games
 from azero.net import load_net
 from azero.selfplay import available_cpus
 
-LEAVES = 8
-
 
 def low_points(pos):
     return pos.score(0) < 30 and pos.score(1) - 1.5 < 30
@@ -110,6 +108,16 @@ def openings(n, plies, seed):
     return list(found.values())
 
 
+def search_config(leaves, max_ply=200, c_puct=None, fpu_reduction=None):
+    config = E.Config()
+    config.leaves, config.max_ply = leaves, max_ply
+    if c_puct is not None:
+        config.c_puct = c_puct
+    if fpu_reduction is not None:
+        config.fpu_reduction = fpu_reduction
+    return config
+
+
 class Game:
     def __init__(self, opening, net_color, fish, config):
         start, moves = opening
@@ -138,13 +146,13 @@ class Game:
                     won=winner == self.net_color, end=end, fallbacks=self.fallbacks)
 
 
-def match(evaluator, fishes, starts, sims, max_ply=200):
+def match(evaluator, fishes, starts, sims, config=None):
     """Records of the games: every opening with both colors, one game at a time for each Fairy-Stockfish."""
-    config = E.Config()
-    config.leaves, config.max_ply = LEAVES, max_ply
+    config = config or search_config(8)
+    leaves, max_ply = config.leaves, config.max_ply
     todo = [(o, color) for o in starts for color in (0, 1)][::-1]
     slots, records = [None] * len(fishes), []
-    parts = [[a[i * LEAVES:(i + 1) * LEAVES] for a in evaluator.slots[0].arrays] for i in range(len(fishes))]
+    parts = [[a[i * leaves:(i + 1) * leaves] for a in evaluator.slots[0].arrays] for i in range(len(fishes))]
     while True:
         for i, fish in enumerate(fishes):
             if slots[i] and (winner := slots[i].pos.winner(max_ply)) >= 0:
@@ -177,6 +185,9 @@ def main():
     p.add_argument("--nodes", type=int, nargs="+", default=[1000, 10_000, 100_000, 1_000_000],
                    help="positions searched per move by Fairy-Stockfish, one match for each (default: %(default)s)")
     p.add_argument("--sims", type=int, default=1600, help="simulations per move of the network")
+    p.add_argument("--leaves", type=int, default=8, help="per batch: more is faster, but slightly weaker with few --sims")
+    p.add_argument("--c-puct", type=float, help="exploration constant, instead of the one of self-play")
+    p.add_argument("--fpu-reduction", type=float, help="pessimism about unvisited moves, instead of the one of self-play")
     p.add_argument("--games", type=int, default=100, help="per match")
     p.add_argument("--opening-plies", type=int, default=8)
     p.add_argument("--max-ply", type=int, default=200, help="use the value of the training run")
@@ -189,21 +200,26 @@ def main():
     a = p.parse_args()
     out = Path(a.out) if a.out else Path("runs/fish") if a.net == "material" else Path(a.net).parents[1] / "fish"
     out.mkdir(parents=True, exist_ok=True)
-    capacity = a.processes * LEAVES
+    capacity = a.processes * a.leaves
+    config = search_config(a.leaves, a.max_ply, a.c_puct, a.fpu_reduction)
+    # Only what differs from the defaults, so that the names of older results stay valid.
+    options = "".join(f"_{name}{value:g}" for name, value, default in [
+        ("leaves", a.leaves, 8), ("cpuct", a.c_puct, None), ("fpu", a.fpu_reduction, None), ("maxply", a.max_ply, 200)]
+        if value != default)
     evaluator = MaterialEvaluator(capacity) if a.net == "material" else NetEvaluator(load_net(a.net)[0], a.device, capacity)
     starts = openings((a.games + 1) // 2, a.opening_plies, a.seed)
     fishes = [Fish(a.engine, a.nnue) for _ in range(a.processes)]
     for nodes in a.nodes:
-        path = out / f"{Path(a.net).stem}_sims{a.sims}_nodes{nodes}_games{2 * len(starts)}_seed{a.seed}.json"
+        path = out / f"{Path(a.net).stem}_sims{a.sims}_nodes{nodes}_games{2 * len(starts)}_seed{a.seed}{options}.json"
         if path.exists():
             print(json.loads(path.read_text())["summary"], flush=True)
             continue
         for fish in fishes:
             fish.limit = f"nodes {nodes}"
-        records = match(evaluator, fishes, starts, a.sims, a.max_ply)
+        records = match(evaluator, fishes, starts, a.sims, config)
         score = sum(r["won"] for r in records) / len(records)
         diff, margin = elo(score, len(records))
-        summary = (f"fish net={Path(a.net).stem} sims={a.sims} nodes={nodes} games={len(records)} score={score:.1%} "
+        summary = (f"fish net={Path(a.net).stem} sims={a.sims} nodes={nodes}{options.replace('_', ' ')} games={len(records)} score={score:.1%} "
                    f"elo={diff:+.0f}±{margin:.0f} ends={dict(Counter(r['end'] for r in records))} "
                    f"plies={sum(len(r['moves']) for r in records) / len(records):.0f} "
                    f"rule_fallbacks={sum(r['fallbacks'] for r in records)}")
